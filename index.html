@@ -1,8 +1,10 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Angola Airlines | TAS virtual airline</title>
-<link rel="icon" href="assets/favicon.png"><link rel="stylesheet" href="css/style.css"></head>
+<meta name="description" content="Explore Angola Airlines in The Airline Simulator. Plan a fictional journey, choose your seat and follow our flights on Echo."><title>Angola Airlines | TAS virtual airline</title><script src="js/theme.js?v=7"></script>
+<link rel="icon" href="assets/favicon.png"><link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="css/v7.css?v=7">
+<script type="importmap">{"imports":{"./js/admin.js":"./js/admin.js?v=7","./js/booking.js":"./js/booking.js?v=7","./js/data.js":"./js/data.js?v=7","./js/editor.js":"./js/editor.js?v=7","./js/extra.js":"./js/extra.js?v=7","./js/guides.js":"./js/guides.js?v=7","./js/journey.js":"./js/journey.js?v=7","./js/launch.js":"./js/launch.js?v=7","./js/more.js":"./js/more.js?v=7","./js/ops.js":"./js/ops.js?v=7","./js/site.js":"./js/site.js?v=7","./js/tickets.js":"./js/tickets.js?v=7","./js/travel.js":"./js/travel.js?v=7"}}</script>
+</head>
 <body>
 <div id="welcome" hidden><div><img src="assets/emblem.png" alt=""><strong>ANGOLA AIRLINES</strong><div class="trail">✈</div></div><button type="button">Skip intro</button></div>
 <script>
@@ -17,23 +19,23 @@
  setTimeout(finish,2450)
 })()
 </script>
-<div class="notice">Virtual airline in The Airline Simulator · All bookings are fictional</div>
-<header class="top">
+<a class="skip" href="#mainContent">Skip to content</a><div class="notice">Virtual airline in The Airline Simulator · All bookings are fictional</div>
+<div id="serviceNotice" role="status" hidden></div><header class="top">
 <a href="#/home"><img src="assets/logo.png" alt="Angola Airlines home"></a>
-<nav id="links">
+<nav id="links" aria-label="Main menu">
 <a href="#/book">Book</a><a href="#/manage">Manage</a><a href="#/status">Flight status</a>
-<a href="#/destinations">Destinations</a><a href="#/travel">Travel info</a>
-<details><summary>Explore</summary><div><a href="#/compare">Cabins & baggage</a><a href="#/saved">Saved trips</a><a href="#/fleet">Our fleet</a><a href="#/news">Newsroom</a><a href="#/about">About us</a><a href="#/contact">Contact</a></div></details>
+<a href="#/tracker">Live tracker</a><a href="#/destinations">Destinations</a>
+<details><summary>Explore</summary><div><a href="#/alliance">Echo United Alliance</a><a href="#/travel">Travel info</a><a href="#/loyalty">Palanca Club</a><a href="#/compare">Cabins & baggage</a><a href="#/saved">Saved places</a><a href="#/fleet">Our fleet</a><a href="#/news">Newsroom</a><a href="#/about">About us</a><a href="#/contact">Contact</a><a href="#/bug">Report a bug</a></div></details>
 </nav>
 <select id="cur" aria-label="Currency"><option>GBP</option></select>
 <a class="club" href="#/loyalty"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></svg>Palanca Club</a>
-<button id="menu" aria-controls="links" aria-expanded="false" aria-label="Menu">☰</button></header>
-<main><div class="loading">Loading flights…</div></main><datalist id="ap"></datalist>
+<button type="button" id="themeToggle" aria-label="Change theme"></button><button id="menu" aria-controls="links" aria-expanded="false" aria-label="Menu">☰</button></header><div id="themeStatus" role="status" hidden></div>
+<main id="mainContent" tabindex="-1"><div class="loading">Loading flights…</div></main><datalist id="ap"></datalist>
 <footer><img src="assets/logo-white.png" alt="Angola Airlines">
-<div><b>Fly with us</b><a href="#/book">Book a flight</a><a href="#/manage">Manage & check in</a><a href="#/status">Flight status</a><a href="#/travel">Travel information</a></div>
-<div><b>Discover</b><a href="#/destinations">Destinations</a><a href="#/compare">Cabins & baggage</a><a href="#/saved">Saved trips</a><a href="#/fleet">Our fleet</a><a href="#/loyalty">Palanca Club</a></div>
-<div><b>Angola Airlines</b><a href="#/about">Our story</a><a href="#/news">Newsroom</a><a href="#/contact">Contact us</a></div>
+<div><b>Fly with us</b><a href="#/book">Book a flight</a><a href="#/manage">Manage & check in</a><a href="#/status">Flight status</a><a href="#/tracker">Live flight tracker</a><a href="#/travel">Travel information</a></div>
+<div><b>Discover</b><a href="#/destinations">Destinations</a><a href="#/compare">Cabins & baggage</a><a href="#/saved">Saved places</a><a href="#/fleet">Our fleet</a><a href="#/loyalty">Palanca Club</a></div>
+<div><b>Angola Airlines</b><a href="#/about">Our story</a><a href="#/news">Newsroom</a><a href="#/contact">Contact us</a><a href="#/alliance">Echo United Alliance</a><a href="#/bug">Report a bug</a><a href="#/privacy">Privacy & TAS disclaimer</a></div>
 <small>Angola Airlines is a fictional airline in The Airline Simulator, independent of TAAG Angola Airlines. Schedules may be inaccurate. Use fictional details only.</small></footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="js/config.js"></script><script type="module" src="js/site.js"></script></body></html>
+<noscript>Please enable JavaScript to load flight information.</noscript><script src="js/config.js"></script><script type="module" src="js/site.js?v=7"></script></body></html>

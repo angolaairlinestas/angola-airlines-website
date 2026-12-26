@@ -1,20 +1,24 @@
 import {controls,wire} from './tickets.js'
 import {article} from './editor.js';
-import{db,list,esc}from'./data.js';
+import{db,list,esc,invalidate}from'./data.js';
 const $=(s,e=document)=>e.querySelector(s),lad=()=>new Date(Date.now()+36e5).toISOString(),mins=t=>+t.slice(0,2)*60+ +t.slice(3);
+const boardTimers=new WeakMap()
 export async function board(el,flights,city){
+ clearInterval(boardTimers.get(el))
  const field=document.getElementById('depart')
  const filter=()=>el.querySelectorAll('tr:has(td)').forEach(row=>row.hidden=!row.textContent.toLowerCase().includes(field.value.trim().toLowerCase()))
  if(field)field.oninput=filter
  const draw=async()=>{if(!el.isConnected)return clearInterval(timer);
   let ops=[];if(db){const r=await db.from('flight_ops').select('*').eq('date',lad().slice(0,10));ops=r.data||[]}
   const now=mins(lad().slice(11,16)),day=(new Date(lad().slice(0,10)+'T12:00Z').getUTCDay()+6)%7;
-  el.innerHTML=['NBJ','LAD'].map(a=>`<h3>Departures from ${a}</h3><div class="scroll"><table><tr><th>Time<th>Flight<th>To<th>Aircraft<th>Estimated<th>Gate<th>Status</tr>${flights.filter(f=>f.origin===a&&f.days[day]==='1'&&mins(f.dep)>now-30).sort((x,y)=>x.dep.localeCompare(y.dep)).slice(0,8).map(f=>{const o=ops.find(x=>x.number===f.number)||{},left=mins(o.estimated||f.dep)-now,s=o.status||(left<0?'Departed':left<15?'Final call':left<40?'Boarding':left<180?'Check-in':'Scheduled');return`<tr><td>${f.dep}<td>${f.number}<td>${city(f.destination)}<td>${esc(f.aircraft)}<td>${esc(o.estimated||f.dep)}<td>${esc(o.gate||'TBA')}<td>${esc(s)}</tr>`}).join('')||'<tr><td colspan="7">No more departures today.</tr>'}</table></div>`).join('')+'<p>Simulated board, Luanda time.</p>';if(field)filter()};
- const timer=setInterval(draw,60000);draw()}
+  el.innerHTML=['NBJ','LAD'].map(a=>`<h3>Departures from ${a}</h3><div class="scroll"><table><tr><th>Time<th>Flight<th>To<th>Aircraft<th>Estimated<th>Gate<th>Status</tr>${flights.filter(f=>f.origin===a&&f.days[day]==='1'&&mins(f.dep)>now-30).sort((x,y)=>x.dep.localeCompare(y.dep)).slice(0,8).map(f=>{const o=ops.find(x=>x.number===f.number)||{},left=mins(o.estimated||f.dep)-now,s=o.status||(f.status!=='Scheduled'&&f.status)||(left<0?'Departed':left<15?'Final call':left<40?'Boarding':left<180?'Check-in':'Scheduled');return`<tr><td>${f.dep}<td>${f.number}<td>${city(f.destination)}<td>${esc(f.aircraft)}<td>${esc(o.estimated||f.dep)}<td>${esc(o.gate||'TBA')}<td>${esc(s)}</tr>`}).join('')||'<tr><td colspan="7">No more departures today.</tr>'}</table></div>`).join('')+'<p>Simulated board, Luanda time.</p>';if(field)filter()};
+ const timer=setInterval(draw,60000);boardTimers.set(el,timer);draw()}
+export const isReleased=(n,now=Date.now())=>n.published===true&&(!n.publish_at||Date.parse(n.publish_at)<=now)
 export async function news(el,id){
- let all=[];try{all=(await list('news')).filter(n=>n.published).sort((a,b)=>b.date.localeCompare(a.date))}catch{}
+ if(db)invalidate('news')
+ let all=[];try{all=(await list('news')).filter(n=>isReleased(n)).sort((a,b)=>String(b.date).localeCompare(String(a.date)))}catch{if(el.innerHTML)return}
  if(!el.isConnected)return;const img=n=>n.image_url?`<img src="${esc(n.image_url)}" alt="${esc(n.image_alt||n.title)}">`:'';
- if(el.id==='latest'){if(!all.length){el.parentElement.hidden=true;return}all=all.slice(0,3)}const n=all.find(x=>x.slug===id);
+ if(el.id==='latest'){el.parentElement.hidden=false;if(!all.length){el.parentElement.hidden=true;return}all=all.slice(0,3)}const n=all.find(x=>x.slug===id);
  if(id){el.innerHTML='<a href="#/news">← All stories</a>'+(n?article(n):'<p>Article not found.</p>');return}
  const grid=items=>`<div class="grid">${items.map(n=>`<a class="dest" href="#/news/${esc(n.slug)}">${img(n)}<h3>${esc(n.title)}</h3><p>${esc(n.category)}, ${n.date}</p></a>`).join('')||'<p>No matching news yet.</p>'}</div>`
  if(el.id==='latest'){el.innerHTML=grid(all);return}

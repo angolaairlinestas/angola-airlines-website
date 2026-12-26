@@ -2,6 +2,7 @@ const C=window.CONFIG,R=document.body.dataset.root||'';
 export const db=C.SUPABASE_URL&&window.supabase?window.supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY):null;
 export const KEYS={airports:'code',routes:'id',aircraft_types:'type',aircraft:'registration',flights:'number',content:'key',messages:'id',news:'slug',extras:'code',seasons:'id',stats:'id',members:'number',admin_log:'id',flight_ops:'id',seat_layouts:'type',fares:'id',currencies:'code',bookings:'ref',booking_passengers:'id'};
 const cache={};
+export const invalidate=t=>{delete cache[t]};
 const fall=t=>!document.body.classList.contains('admin')&&['airports','routes','aircraft_types','flights','content','fares','currencies','seat_layouts','seasons','extras','stats'].includes(t);
 export async function list(t){
   if(cache[t])return cache[t];
@@ -21,5 +22,5 @@ export async function remove(t,key){
   if(db){const{data,error}=await db.from(t).delete().eq(KEYS[t],key).select();if(error)throw error;if(!data.length)throw Error('Not deleted: no permission');delete cache[t];return}
   const a=await list(t);a.splice(a.findIndex(x=>String(x[KEYS[t]])===String(key)),1);
 }
-export const live=fn=>db&&db.channel('all').on('postgres_changes',{event:'*',schema:'public'},p=>{delete cache[p.table];fn()}).subscribe();
+export const live=fn=>db&&db.channel('all').on('postgres_changes',{event:'*',schema:'public'},p=>{delete cache[p.table];fn(p.table)}).subscribe();
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);

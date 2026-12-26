@@ -16,7 +16,7 @@ export function editor(form,row,rows){
  let auto=!row
  const generate=()=>{
   if(!auto)return
-  const base=slugify(title.value)
+  const base=slugify(title.value)||(title.value.trim()?'news-'+localDate():'')
   let val=base,i=2
   while(rows.some(r=>r.slug===val))val=base+'-'+i++
   slug.value=val
@@ -30,7 +30,7 @@ export function editor(form,row,rows){
  slug.onblur=()=>{slug.value=slugify(slug.value);if(!slug.value){auto=true;generate()}}
  slug.onchange=slug.onblur
  const old=f.published.closest('label')
- old.outerHTML=`<label class="publish"><input type="checkbox" name="published" value="true" ${row?.published?'checked':''}><span></span></label>`
+ old.outerHTML=`<label class="publish"><input type="checkbox" name="published" aria-label="Enable publishing" value="true" ${row?.published?'checked':''}><span></span></label>`
  f.body.rows=8
  f.body.placeholder='## Heading, **bold** and normal paragraphs'
  f.body.closest('label').insertAdjacentHTML('afterend',`<div class="wide tools"><button type="button" data-format="heading">Heading</button><button type="button" data-format="bold">Bold</button>${db?'<label>More article photos<input id="gallery" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>':''}<button type="button" id="preview">Preview</button></div><div hidden class="wide" id="draft"></div>`)
