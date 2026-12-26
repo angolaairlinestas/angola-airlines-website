@@ -1,0 +1,1 @@
+[{"code": "BAG", "name": "Extra checked bag", "price_gbp": 35, "active": true}, {"code": "PRIORITY", "name": "Priority boarding", "price_gbp": 10, "active": true}, {"code": "ASSIST", "name": "Special assistance", "price_gbp": 0, "active": true}]

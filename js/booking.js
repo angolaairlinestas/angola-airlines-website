@@ -1,0 +1,50 @@
+import{db,list,esc}from'./data.js';
+import{trip}from'./extra.js';
+const CABINS=['Economy','Business'],FARES=['Basic','Standard','Flex'];
+const mins=t=>+t.slice(0,2)*60+ +t.slice(3),addDays=(d,n)=>new Date(Date.parse(d)+n*864e5).toISOString().slice(0,10);
+const runs=(f,d)=>f.days[(new Date(d+'T12:00Z').getUTCDay()+6)%7]==='1'&&f.status!=='Cancelled';
+const hm=m=>`${m/60|0}h ${String(m%60).padStart(2,'0')}m`;
+let rates=[{code:'GBP',rate:1}],cur='GBP';
+export const money=v=>{const r=rates.find(x=>x.code===cur)||rates[0];return new Intl.NumberFormat('en-GB',{style:'currency',currency:r.code}).format(v*r.rate)};
+export async function currencyPicker(el,redraw){try{rates=await list('currencies')}catch{}el.innerHTML=rates.map(r=>`<option>${r.code}</option>`).join('');el.onchange=()=>{cur=el.value;redraw()}}
+export function itineraries(flights,o,d,date,min,max){
+ const out=[],leg=(f,day)=>({...f,date:day}),first=flights.filter(f=>f.origin===o&&runs(f,date));
+ for(const f of first)if(f.destination===d)out.push({legs:[leg(f,date)],total:f.duration_min});
+ if(out.length)return out.sort((a,b)=>a.legs[0].dep.localeCompare(b.legs[0].dep));
+ const onward={};for(const g of flights)if(g.destination===d)(onward[g.origin]??=[]).push(g);
+ for(const f of first)for(const g of onward[f.destination]||[]){
+  const arrDay=addDays(date,f.day_offset);
+  for(const n of[0,1]){const day=addDays(arrDay,n),wait=n*1440+mins(g.dep)-mins(f.arr);
+   if(wait>=min&&wait<=max&&runs(g,day))out.push({legs:[leg(f,date),leg(g,day)],wait,total:f.duration_min+wait+g.duration_min})}}
+ return out.sort((a,b)=>a.total-b.total).slice(0,8)}
+export async function showResults(el,trip,{flights,routes,content,city}){
+ el.innerHTML='<p class="loading">Searching flights</p>';
+ const[fares,layouts,seasons,extras]=await Promise.all(['fares','seat_layouts','seasons','extras'].map(t=>list(t).catch(()=>[])));
+ const season=f=>+(seasons.find(s=>f.date>=s.from_date&&f.date<=s.to_date&&(!s.route_id||[f.origin+'-'+f.destination,f.destination+'-'+f.origin].includes(s.route_id)))?.multiplier||1);
+ const has=it=>it.legs.every(f=>layouts.find(l=>l.type===f.aircraft)?.cabins.some(c=>c.cabin===trip.cabin)??true);
+ const km=f=>routes.find(r=>(r.origin===f.origin&&r.destination===f.destination)||(r.origin===f.destination&&r.destination===f.origin))?.distance_km||0;
+ const price=(it,type)=>{const x=fares.find(r=>r.cabin===trip.cabin&&r.fare_type===type);if(!x||!has(it))return null;const base=it.legs.reduce((s,f)=>s+Math.round((+x.base_gbp+x.per_km_gbp*km(f))*season(f)*100)/100,0),tax=x.tax_gbp*it.legs.length;return{base:base*trip.pax,tax:tax*trip.pax,total:(base+tax)*trip.pax,x}};
+ const legs=[[trip.from,trip.to,trip.out]];if(trip.type==='return')legs.push([trip.to,trip.from,trip.back]);if(trip.type==='multi')legs.push(...trip.more);
+ const found=legs.map(([o,d,date])=>itineraries(flights,o,d,date,+content.connect_min||75,+content.connect_max||480)),pick=[];
+ el.innerHTML=legs.map(([o,d,date],i)=>`<h2>${city(o)} to ${city(d)}, ${date}</h2><ul class="list">${found[i].filter(has).map((it,j)=>`<li><div><b>${it.legs.length>1?`1 stop via ${city(it.legs[0].destination)}, ${hm(it.wait)} layover`:'Direct'}</b>, ${hm(it.total)} total${it.legs.map(f=>`<br>${f.number} ${city(f.origin)} <strong>${f.dep}</strong> to ${city(f.destination)} <strong>${f.arr}</strong> ${f.date}, ${esc(f.aircraft)}, ${money(price({legs:[f]},'Basic')?.total/trip.pax||0)} each (Basic)`).join('')}</div><div>${FARES.map(t=>{const p=price(it,t);return p?`<button data-pick="${i}.${j}.${t}">${t} ${money(p.total)}</button>`:''}).join(' ')}</div></li>`).join('')||'<li>No suitable itinerary on this date (direct or one connection). Try another day.</li>'}</ul>`).join('')+'<div id="pax"></div>';
+ el.onclick=e=>{const v=e.target.dataset.pick;if(!v)return;const[i,j,t]=v.split('.');pick[i]={it:found[i].filter(has)[j],t};
+  e.target.closest('ul').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===e.target));
+  if(pick.filter(Boolean).length<legs.length)return;
+  const t0=pick[0].t;if(pick.some(p=>p.t!==t0))return el.querySelector('#pax').innerHTML='<p class="err">Choose the same fare type for every flight.</p>';
+  const p=price({legs:pick.flatMap(x=>x.it.legs)},t0),box=el.querySelector('#pax'),n=+trip.pax;
+  box.innerHTML=`<form class="box">${Array.from({length:n},(_,k)=>`<label>Passenger ${k+1} first name<input name="f${k}" required maxlength="40"></label><label>Last name<input name="l${k}" required maxlength="40"></label>`).join('')}<label>Contact email<input name="email" type="email" required></label><fieldset class="wide extras">${extras.filter(x=>x.active).map(x=>`<label><input type="checkbox" name="x" value="${x.code}"> ${esc(x.name)}, ${x.price_gbp>0?money(x.price_gbp*n)+" for all passengers":"free request"}</label>`).join("")}</fieldset><label>Meal preference<select name="meal"><option>Standard</option><option>Vegetarian</option><option>Halal</option><option>Kosher</option></select></label><label>Special assistance request<input name="help" maxlength="200"></label><p class="wide" id="sum"></p><p class="wide">${trip.cabin} ${t0}: ${p.x.bags} checked bag(s), ${p.x.refundable?'cancellable before travel':'non-refundable'}.<br>Fare ${money(p.base)}, taxes and airport charges ${money(p.tax)}, <b>total ${money(p.total)}</b>. Simulated booking: no payment is taken.</p><button>Confirm booking</button><p class="err" role="alert"></p></form>`;
+  box.scrollIntoView({behavior:'smooth'});
+  box.querySelector('form').onchange=ev=>{const add=[...ev.currentTarget.querySelectorAll('[name=x]:checked')].reduce((s,c)=>s+extras.find(x=>x.code===c.value).price_gbp*n,0);box.querySelector('#sum').textContent=`Extras ${money(add)}. Total with extras ${money(p.total+add)}.`};
+  box.querySelector('form').onsubmit=async ev=>{ev.preventDefault();ev.stopPropagation();const f=ev.target,d=Object.fromEntries(new FormData(f)),msg=f.querySelector('.err'),btn=f.querySelector('button');
+   if(!db)return msg.textContent='Not saved: add your Supabase URL and anon key in js/config.js to take bookings.';
+   btn.disabled=true;const{data,error}=await db.rpc('create_booking',{p_legs:pick.map(x=>x.it.legs.map(l=>({number:l.number,date:l.date}))),p_pax:Array.from({length:n},(_,k)=>({first:d['f'+k],last:d['l'+k]})),p_email:d.email,p_cabin:trip.cabin,p_fare:t0});
+   if(error){btn.disabled=false;return msg.textContent=error.message}
+   const codes=new FormData(f).getAll('x'),x=await db.rpc('add_extras',{p_ref:data.ref,p_last:d.l0,p_email:d.email,p_codes:codes,p_note:`Meal: ${d.meal}. ${d.help}`});if(x.data)data.total_gbp=x.data;
+   box.innerHTML=`${x.error?'<p class="err">Extras and requests were not recorded.</p>':''}<div class="box"><h2 class="wide">Booking confirmed</h2><p class="wide">Your reference is <b>${esc(data.ref)}</b>. Total: ${money(data.total_gbp)}. Write it down: no email is sent. Use <a href="#/manage">Manage booking</a> for seats and check-in.</p></div>`}}}
+export function manage(form){
+ form.onsubmit=async e=>{e.preventDefault();e.stopPropagation();const v=Object.fromEntries(new FormData(form)),msg=form.querySelector('.err'),out=document.querySelector('#booking');
+  if(!db)return msg.textContent='Connect Supabase to retrieve bookings.';
+  const args={p_ref:v.ref,p_last:v.last,p_email:v.email},{data,error}=await db.rpc('get_booking',args);
+  if(error||!data){out.innerHTML='';return msg.textContent=error?.message||'No booking matches those details.'}
+  msg.textContent='';out.innerHTML=`<h2>${esc(data.ref)}: ${esc(data.status)}</h2><ul class="list">${data.segments.map(s=>`<li>${esc(s.number)} ${esc(s.origin)} to ${esc(s.destination)}<span>${s.date}, ${s.dep} to ${s.arr}</span></li>`).join('')}</ul><p>Passengers: ${data.passengers.map(esc).join(', ')}</p><p>${esc(data.cabin)} ${esc(data.fare_type)}, total ${money(data.total_gbp)}</p>${data.can_cancel?'<button id="cancel">Cancel booking</button>':''}`;
+  const c=out.querySelector('#cancel');out.insertAdjacentHTML('beforeend','<div id="seats"></div>');if(data.status!=='Cancelled')trip(out.querySelector('#seats'),args);if(c)c.onclick=async()=>{if(!c.dataset.sure){c.dataset.sure=1;return c.textContent='Confirm cancellation'}const r=await db.rpc('cancel_booking',args);if(r.error)return msg.textContent=r.error.message;form.requestSubmit()}}}
