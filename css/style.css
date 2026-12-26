@@ -379,3 +379,29 @@ dialog .tools label{flex-wrap:wrap;min-width:0}
 #booking:empty,#results:empty{display:none}
 @media(max-width:680px){.tools{gap:8px}.decision{position:sticky;bottom:0;background:white}.seatScroll{max-height:46dvh}.steps li{font-size:12px}.week{scroll-snap-type:x proximity}.week button{scroll-snap-align:start}}
 @media print{body.printing #printTrip{display:block}.printingPass .pass{margin:0;padding:15px}.printingPass .segment{margin:10px auto}.printingPass .pass small{display:block}}
+/* Ticket exports and full-aircraft layout */
+.ticketActions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:20px 0}
+.ticketActions [data-output=print]{background:#20212c}
+.ticketActions [role=status]{font-size:14px}
+#ticketPrint{display:none}
+@media print{
+ @page{margin:10mm;size:landscape}
+ body:has(#ticketPrint)>:not(#ticketPrint){display:none!important}
+ body #ticketPrint,body #ticketPrint canvas{display:block!important;visibility:visible!important;margin:0;padding:0}
+ body #ticketPrint canvas{width:100%;height:auto;max-height:94vh;object-fit:contain;break-inside:avoid;break-after:page}
+ body #ticketPrint canvas:last-child{break-after:auto}
+}
+.zoneTitle{padding:12px 4px 6px;font-size:13px;font-weight:bold;color:#302331}
+.zone+.zone{margin-top:15px;border-top:1px dashed #ceced7}
+.locked .seatRow button:disabled{background:#f3f3f5;color:#9999a2;border:1px dashed #b8b8c1;box-shadow:none}
+.seatRow button.own:disabled{background:#18395b;color:white}
+.seatHeader [data-jump]{font-size:14px;background:#252735;margin-bottom:14px}
+.seatScroll{scrollbar-gutter:stable}
+.legend:after{content:'Dashed seats belong to another cabin.';font-size:12px;color:#626271}
+@media(max-width:520px){
+ .seatScroll{margin-inline:-12px;scrollbar-gutter:auto}
+ .seatRow button{width:clamp(20px,6.5vw,30px);height:35px;font-size:12px}
+ .seatRow,.seatRow>div{gap:2px}
+ .seatRow>div+div{margin-left:6px}
+ .fuselage{padding-inline:3px;border-width:3px}
+}
