@@ -1,4 +1,5 @@
-import {timeline,dateLabel,printTrip} from './journey.js';
+import {controls,wire,sheets} from './tickets.js'
+import {timeline,dateLabel} from './journey.js';
 import{db,list,esc}from'./data.js';
 import{trip}from'./extra.js';
 const CABINS=['Economy','Business'],FARES=['Basic','Standard','Flex'];
@@ -85,8 +86,8 @@ export async function showResults(el,trip,{flights,routes,content,city}){
    el.querySelectorAll("button[data-pick]").forEach(b=>b.disabled=true);
    el.querySelectorAll('button[data-day]').forEach(b=>b.disabled=true)
    const receipt=`<h2>Booking confirmed</h2><small>Booking reference</small><h2>${esc(data.ref)}</h2>${pick.map(x=>`<p>${dateLabel(x.it.legs[0].date)}</p>`+timeline(x.it.legs,city,x.it.wait)).join('')}<p>${esc(trip.cabin)} · ${t0} · ${n} traveller${n===1?'':'s'} · <b>${money(data.total_gbp)}</b></p>`
-   box.innerHTML=`<div class="receipt">${receipt}${x.error?'<p class="err">Extras and requests were not recorded.</p>':''}<p>Save this reference. No email is sent.</p><button id="print">Print or save PDF</button> <a class="btn" href="#/manage">Seats & check-in →</a></div>`
-   box.querySelector('#print').onclick=()=>printTrip(receipt)
+   box.innerHTML=`<div class="receipt">${receipt}${x.error?'<p class="err">Extras and requests were not recorded.</p>':''}<p>Save this reference. No email is sent.</p>${controls} <a class="btn" href="#/manage">Seats & check-in →</a></div>`
+   wire(box,data.ref,'ticket',()=>sheets({ref:data.ref,cabin:trip.cabin,fare:t0,status:'Confirmed',total:money(data.total_gbp),passengers:Array.from({length:n},(_,i)=>d['f'+i]+' '+d['l'+i]),segments:pick.flatMap(x=>x.it.legs)}))
    box.scrollIntoView()
   }
  }
@@ -97,7 +98,7 @@ export function manage(form){
   const args={p_ref:v.ref,p_last:v.last,p_email:v.email},{data,error}=await db.rpc('get_booking',args);
   if(error||!data){out.innerHTML='';return msg.textContent=error?.message||'No booking matches those details.'}
   const summary=`<small><span id="bookingState">${esc(data.status)}</span> · Booking reference</small><h2>${esc(data.ref)}</h2>${timeline(data.segments)}<p>${data.passengers.map(esc).join(', ')}</p><p>${esc(data.cabin)} · ${esc(data.fare_type)} · <span id="currentTotal">${money(data.total_gbp)}</span></p>`
-  msg.textContent='';out.innerHTML=`<div class="receipt">${summary}<button id="print">Print trip</button> ${data.can_cancel?'<button id="cancel">Cancel booking</button>':''}</div>`
-  out.querySelector('#print').onclick=()=>printTrip(out.querySelector(".receipt").innerHTML.split("<button")[0])
+  msg.textContent='';out.innerHTML=`<div class="receipt">${summary}${controls} ${data.can_cancel?'<button id="cancel">Cancel booking</button>':''}</div>`
+  wire(out,data.ref,'ticket',()=>sheets({ref:data.ref,cabin:data.cabin,fare:data.fare_type,passengers:data.passengers,segments:data.segments,status:out.querySelector('#bookingState').textContent,total:out.querySelector('#currentTotal').textContent}))
   out.scrollIntoView()
   const c=out.querySelector('#cancel');out.insertAdjacentHTML('beforeend','<div id="seats"></div>');if(data.status!=='Cancelled')trip(out.querySelector('#seats'),args);if(c)c.onclick=async()=>{if(!c.dataset.sure){c.dataset.sure=1;return c.textContent='Confirm cancellation'}const r=await db.rpc('cancel_booking',args);if(r.error)return msg.textContent=r.error.message;form.requestSubmit()}}}

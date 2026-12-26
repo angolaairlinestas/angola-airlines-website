@@ -1,3 +1,4 @@
+import {controls,wire} from './tickets.js'
 import {article} from './editor.js';
 import{db,list,esc}from'./data.js';
 const $=(s,e=document)=>e.querySelector(s),lad=()=>new Date(Date.now()+36e5).toISOString(),mins=t=>+t.slice(0,2)*60+ +t.slice(3);
@@ -23,21 +24,25 @@ export async function news(el,id){
  input.oninput()
 }
 import {timeline,dateLabel} from './journey.js'
-export function layout(m,cabin){
+export function layout(m,cabin,current){
  let row=0
- return m.cabins.map(c=>{
+ if(!m.cabins.some(c=>c.cabin===cabin))return ''
+ const blocks=m.cabins.map((c,index)=>{
+  // Supabase choose_seat/check_in both number rows consecutively across cabin blocks.
   const first=row+1
   row+=Number(c.rows)
-  if(c.cabin!==cabin)return ''
-  return `<div class="fuselage"><small>↑ Front · ${esc(cabin)}</small>${Array.from({length:c.rows},(_,i)=>{
-   const r=first+i,exit=r===c.exit
-   const fee=Number(cabin!=='Economy'?0:exit?m.fees.exit:i===0?m.fees.front:i<4?m.fees.preferred:0)
-   return `${exit?'<small>Exit row · Extra legroom</small>':''}<div class="seatRow"><b>${r}</b>${c.letters.trim().split(/\s+/).map(g=>`<div>${[...g].filter(l=>/^[A-K]$/.test(l)).map(l=>{
-    const seat=r+l,taken=m.taken.includes(seat)
-    return `<button type="button" data-seatcode="${seat}" data-fee="${fee}" aria-label="${seat}, ${taken?'taken':fee?'£'+fee:'free'}${exit?', exit row':''}" aria-pressed="false" ${taken?'disabled':''}>${l}</button>`
+  const locked=c.cabin!==cabin
+  const groups=c.letters.trim().split(/\s+/)
+  return `<div class="zone ${locked?'locked':''}"><div class="zoneTitle">${esc(c.cabin)}${index>0&&m.cabins[index-1].cabin===c.cabin?' · Rear section':''} · ${groups.map(g=>g.length).join('–')} ${locked?' · Other cabin':''}</div>${Array.from({length:c.rows},(_,i)=>{
+   const r=first+i,exit=c.exit===r
+   const fee=Number(c.cabin!=='Economy'?0:exit?m.fees.exit:i===0?m.fees.front:i<4?m.fees.preferred:0)
+   return `${exit?'<small>Exit row · Extra legroom</small>':''}<div class="seatRow"><b>${r}</b>${groups.map(g=>`<div>${[...g].filter(l=>/^[A-K]$/.test(l)).map(l=>{
+    const seat=r+l,taken=m.taken.includes(seat),own=seat===current
+    return `<button type="button" ${own?'class="own"':''} data-seatcode="${seat}" data-fee="${fee}" title="${seat} · ${locked?esc(c.cabin):taken?'Taken':fee?'£'+fee:'Free'}" aria-label="${seat}, ${own?'your seat':locked?'other cabin':taken?'taken':fee?'£'+fee:'free'}${exit?', exit row':''}" aria-pressed="false" ${taken||locked||own?'disabled':''}>${l}</button>`
    }).join('')}</div>`).join('')}<b>${r}</b></div>`
-  }).join('')}<small>Rear</small></div>`
+  }).join('')}</div>`
  }).join('')
+ return `<div class="fuselage"><small>↑ Front · Row 1</small>${blocks}<small>Rear</small></div>`
 }
 export async function trip(el,args,focus=-1){
  const {data:t,error}=await db.rpc('trip_details',args)
@@ -80,12 +85,17 @@ export async function trip(el,args,focus=-1){
      const p=t.passengers.find(x=>x.id===+d.person)
      const {data:m,error}=await db.rpc('seat_map',{p_number:s.number,p_date:s.date})
      if(error||!m)throw Error(error?.message||'No seats configured for this aircraft.')
-     const content=layout(m,t.cabin)
+     const flight=(await list('flights').catch(()=>[])).find(f=>f.number===s.number)
+     const content=layout(m,t.cabin,seat(p,i)?.seat)
+     const count=m.cabins.reduce((n,c)=>n+c.rows*c.letters.replaceAll(' ','').length,0)
      if(!content)throw Error('No layout for this cabin.')
      $('[data-start]',root).hidden=true
-     panel.innerHTML=`<div class="seatHeader"><h3>${esc(p.name)}</h3><div class="legend"><span>Available</span><span>Paid</span><span>Taken</span><span>Selected</span></div></div><div class="seatScroll">${content}</div>
+     panel.innerHTML=`<div class="seatHeader"><h3>${esc(p.name)}</h3><p>${esc(flight?.aircraft||s.number)} · ${count} seats · ${esc(t.cabin)}</p><button type="button" data-jump>Jump to my cabin ↓</button><div class="legend"><span>Available</span><span>Paid</span><span>Taken</span><span>Selected</span></div></div><div class="seatScroll">${content}</div>
      <div class="decision"><span aria-live="polite">Select a seat to see the price in GBP.</span><button data-confirm="${p.id}" disabled>Confirm seat</button><button data-close>Close</button></div>`
      panel.scrollIntoView()
+    }else if('jump' in d){
+     const scroller=$('.seatScroll',panel),zone=$('.zone:not(.locked)',panel)
+     scroller.scrollTop+=zone.getBoundingClientRect().top-scroller.getBoundingClientRect().top-4
     }else if('seatcode' in d){
      panel.querySelectorAll('[data-seatcode]').forEach(x=>x.setAttribute('aria-pressed',x===b))
      const confirm=$('[data-confirm]',panel),old=seat(t.passengers.find(x=>x.id===+confirm.dataset.confirm),i)
@@ -110,13 +120,16 @@ export async function trip(el,args,focus=-1){
      panel.innerHTML=t.passengers.map(p=>{
       const a=seat(p,i)
       return `<div class="pass"><img src="assets/logo.png" alt="Angola Airlines"><small>TAS · Fictional boarding pass</small>${timeline([s])}<dl>${Object.entries({Passenger:p.name,Reference:t.ref,Ticket:'DT-'+String(a.id).padStart(8,'0'),Date:s.date,Seat:a.seat,Gate:s.gate||'TBA',Cabin:t.cabin,Group:t.cabin==='Business'?1:3,Boarding:String(Math.floor(time/60)%24).padStart(2,'0')+':'+String(time%60).padStart(2,'0')}).map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl><div class="qr" data-t="${esc(a.token)}"></div></div>`
-     }).join('')+'<button data-print>Print passes</button>'
+     }).join('')+controls
      panel.querySelectorAll('.qr').forEach(q=>window.QRCode?new QRCode(q,{text:q.dataset.t,width:108,height:108}):q.textContent=q.dataset.t)
+     wire(panel,t.ref,'passes-'+s.number,()=>t.passengers.map((p,k)=>{
+      const a=seat(p,i),qr=panel.querySelectorAll('.qr')[k]
+      return {ref:t.ref,segment:s,cabin:t.cabin,passengers:[p.name],pass:{
+       seat:a.seat,group:t.cabin==='Business'?1:3,ticket:'DT-'+String(a.id).padStart(8,'0'),
+       boarding:String(Math.floor(time/60)%24).padStart(2,'0')+':'+String(time%60).padStart(2,'0'),
+       qr:qr.querySelector('canvas')||qr.querySelector('img')}}
+     }))
      panel.scrollIntoView()
-    }else if('print' in d){
-     panel.classList.add('printingPass')
-     window.addEventListener('afterprint',()=>panel.classList.remove('printingPass'),{once:true})
-     window.print()
     }
    }catch(x){err.textContent=x.message;err.scrollIntoView({block:'nearest'})}
    finally{root.removeAttribute('aria-busy')}
