@@ -1,3 +1,4 @@
+import {editor,dateField,upload} from './editor.js';
 import{db,list,save,remove,esc,KEYS}from'./data.js';
 const $=s=>document.querySelector(s),main=$('main'),dlg=$('dialog');
 const local=['localhost','127.0.0.1'].includes(location.hostname);
@@ -14,12 +15,29 @@ async function show(){
 }
 function edit(row){const old=row?row[KEYS[tab]]:null,cols=COLS[tab].split(' ').filter(c=>!(['messages','fares','booking_passengers','flight_ops','seasons','stats'].includes(tab)&&c==='id'));
  dlg.innerHTML=`<form>${cols.map(c=>{const v=esc((typeof row?.[c]==='object'&&row[c]?JSON.stringify(row[c]):row?.[c])??(c==='active'?true:c==='status'?(tab==='flights'?'Scheduled':'Active'):c==='days'?'1111111':''));if(c==='status'&&tab==='flights')return`<label>status<select name="status">${['Scheduled','Delayed','Cancelled','Departed','Arrived'].map(s=>`<option ${s===v?'selected':''}>${s}</option>`).join('')}</select></label>`;
- const rule=c==='days'?'pattern="[01]{7}" title="7 digits, Monday first, 1 = operates" required':c==='dep'||c==='arr'?'type="time" required':NUM.includes(c)?'type="number" step="any" required':c==='code'&&tab!=='extras'||c==='origin'||c==='destination'?'pattern="[A-Z]{3}" required':c===KEYS[tab]?'required':'';
- return['value','description','message','body','cabins'].includes(c)?`<label>${c}<textarea name="${c}">${v}</textarea></label>`:`<label>${c.replaceAll('_',' ')}<input name="${c}" value="${v}" ${rule}></label>`+(c==='image_url'&&db?'<label>Upload photo<input type="file" accept="image/*"></label>':'')}).join('')}<button>Save</button> <button type="button" id="cancel">Cancel</button><p class="err"></p></form>`;
+ if(['date','from_date','to_date'].includes(c))return dateField(c,v);const rule=c==='days'?'pattern="[01]{7}" title="7 digits, Monday first, 1 = operates" required':c==='dep'||c==='arr'?'type="time" required':NUM.includes(c)?'type="number" step="any" required':c==='code'&&tab!=='extras'||c==='origin'||c==='destination'?'pattern="[A-Z]{3}" required':c===KEYS[tab]?'required':'';
+ return['value','description','message','body','cabins'].includes(c)?`<label>${c}<textarea name="${c}">${v}</textarea></label>`:`<label>${c.replaceAll('_',' ')}<input name="${c}" value="${v}" ${rule}></label>`+(c==='image_url'&&db?'<label>Upload photo<input id="cover" type="file" accept="image/*"></label>':'')}).join('')}<button>Save</button> <button type="button" id="cancel">Cancel</button><p class="err"></p></form>`;
+ if(tab==='news')editor(dlg.querySelector('form'),row,rows)
  dlg.showModal();$('#cancel').onclick=()=>dlg.close();
- dlg.querySelector('form').onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries([...new FormData(e.target)]);NUM.forEach(c=>c in v&&(v[c]=+v[c]));if('refundable'in v)v.refundable=v.refundable==='true';if('visible'in v)v.visible=v.visible==='true';if(tab==='seasons'&&!v.route_id)v.route_id=null;if(tab==='stats')v.value=+v.value||0;if('published'in v)v.published=v.published==='true';if('active'in v)v.active=v.active==='true';
-  try{if('cabins'in v)v.cabins=JSON.parse(v.cabins);const file=dlg.querySelector('[type=file]')?.files[0];if(file){const p=`${Date.now()}-${file.name.replace(/[^\w.]/g,'_')}`,{error}=await db.storage.from('photos').upload(p,file);if(error)throw error;v.image_url=db.storage.from('photos').getPublicUrl(p).data.publicUrl}
-  await save(tab,v,old);dlg.close();notify("Changes saved");show()}catch(x){dlg.querySelector('.err').textContent=x.message}}}
+ dlg.querySelector('form').onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries([...new FormData(e.target)]);NUM.forEach(c=>c in v&&(v[c]=+v[c]));if('refundable'in v)v.refundable=v.refundable==='true';if('visible'in v)v.visible=v.visible==='true';if(tab==='seasons'&&!v.route_id)v.route_id=null;if(tab==='stats')v.value=+v.value||0;if(tab==='news')v.published=v.published==='true';if('active'in v)v.active=v.active==='true';
+  const form=e.target,btn=form.querySelector('button:not([type])')
+  btn.disabled=true;btn.textContent='Saving…'
+  try{
+   if('cabins'in v)v.cabins=JSON.parse(v.cabins)
+   const cover=form.querySelector('#cover')
+   if(cover?.files[0]){
+    v.image_url=await upload(cover.files[0]);form.elements.image_url.value=v.image_url;cover.value=''
+   }
+   const photos=form.querySelector('#gallery')
+   for(const file of photos?.files||[]){
+    v.body+='\n!['+file.name.replace(/[^a-z0-9 .-]/gi,'')+']('+await upload(file)+')'
+    form.elements.body.value=v.body
+   }
+   if(photos)photos.value=''
+   await save(tab,v,old);dlg.close();notify(tab==='news'?(v.published?'Article published':'Draft saved'):'Changes saved');await show()
+  }catch(x){dlg.querySelector('.err').textContent=x.message}
+  finally{btn.disabled=false;btn.textContent='Save'}
+ }}
 document.addEventListener('click',async e=>{const b=e.target,d=b.dataset;try{
  if(d.tab){tab=d.tab;page=0;q='';await show()}else if(b.id==='add')edit();else if(d.edit)edit(rows[d.edit]);
  else if(d.del&&!b.dataset.sure){b.dataset.sure=1;b.textContent='Confirm delete'}else if(d.del){await remove(tab,rows[d.del][KEYS[tab]]);notify("Record deleted");await show()}

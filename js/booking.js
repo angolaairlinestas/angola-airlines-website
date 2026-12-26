@@ -1,3 +1,4 @@
+import {timeline,dateLabel,printTrip} from './journey.js';
 import{db,list,esc}from'./data.js';
 import{trip}from'./extra.js';
 const CABINS=['Economy','Business'],FARES=['Basic','Standard','Flex'];
@@ -27,27 +28,76 @@ export async function showResults(el,trip,{flights,routes,content,city}){
  const legs=[[trip.from,trip.to,trip.out]];if(trip.type==='return')legs.push([trip.to,trip.from,trip.back]);if(trip.type==='multi')legs.push(...trip.more);
  const found=legs.map(([o,d,date])=>itineraries(flights,o,d,date,+content.connect_min||75,+content.connect_max||480)),pick=[];
  const progress=step=>'<ol class="steps">'+['Choose flights','Passenger details','Confirmation'].map((label,i)=>`<li ${step===i?'aria-current="step"':''}>${i+1}. ${label}</li>`).join('')+'</ol>';
- el.innerHTML=progress(0)+legs.map(([o,d,date],i)=>`<h2>${city(o)} to ${city(d)}, ${date}</h2><ul class="list">${found[i].filter(has).map((it,j)=>`<li><div><b>${it.legs.length>1?`1 stop via ${city(it.legs[0].destination)}, ${hm(it.wait)} layover`:'Direct'}</b>, ${hm(it.total)} total${it.legs.map(f=>`<br>${f.number} ${city(f.origin)} <strong>${f.dep}</strong> to ${city(f.destination)} <strong>${f.arr}</strong> ${f.date}, ${esc(f.aircraft)}, ${money(price({legs:[f]},'Basic')?.total/trip.pax||0)} each (Basic)`).join('')}</div><div>${FARES.map(t=>{const p=price(it,t);return p?`<button data-pick="${i}.${j}.${t}">${t} ${money(p.total)}</button>`:''}).join(' ')}</div></li>`).join('')||'<li>No suitable itinerary on this date (direct or one connection). Try another day.</li>'}</ul>`).join('')+'<div id="pax"></div>';
- el.onclick=e=>{const v=e.target.dataset.pick;if(!v)return;const[i,j,t]=v.split('.');pick[i]={it:found[i].filter(has)[j],t};
-  e.target.closest('ul').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===e.target));
-  if(pick.filter(Boolean).length<legs.length)return;
-  const t0=pick[0].t;if(pick.some(p=>p.t!==t0))return el.querySelector('#pax').innerHTML='<p class="err">Choose the same fare type for every flight.</p>';
+ const choices=found.map(arr=>arr.filter(it=>has(it)&&FARES.some(t=>price(it,t))))
+ const cost=it=>price(it,'Basic')?.total??Infinity
+ const dayCost=date=>Math.min(...itineraries(flights,trip.from,trip.to,date,+content.connect_min||75,+content.connect_max||480).filter(has).map(cost))
+ const days=Array.from({length:7},(_,k)=>addDays(trip.out,k))
+ const week=trip.type==='multi'?'':`<div class="weekTitle">Outbound fares · ${trip.pax} traveller${+trip.pax===1?'':'s'} · ${esc(trip.cabin)}</div><div class="week">${days.map(d=>{
+  const invalid=trip.type==='return'&&d>trip.back,c=invalid?Infinity:dayCost(d)
+  return `<button type="button" data-day="${d}" ${d===trip.out?'aria-pressed="true"':''} ${!isFinite(c)||invalid?'disabled':''}>${dateLabel(d)}<b>${invalid?'After return':isFinite(c)?money(c):'No flight'}</b></button>`
+ }).join('')}</div>`
+ const card=(it,i,j)=>`<li class="ticket" data-duration="${it.total}" data-price="${cost(it)}" data-time="${mins(it.legs[0].dep)}">
+ <div class="ticketTop"><img src="assets/emblem.png" alt="">Angola Airlines <span>${it.legs.length===1?'Non-stop':'1 stop'} · ${hm(it.total)}</span></div>
+ ${timeline(it.legs,city,it.wait)}
+ <div class="fares">${FARES.map(t=>{
+ const p=price(it,t)
+ return p?`<button type="button" aria-pressed="false" data-pick="${i}.${j}.${t}"><b>${t}</b><strong>${money(p.total)}</strong><span>${p.x.bags? p.x.bags+' checked bag'+(p.x.bags>1?'s':''):'No checked bag'}</span><span>${p.x.refundable?'Cancel before travel':'Non-refundable'}</span></button>`:''
+ }).join('')}</div></li>`
+ el.innerHTML=progress(0)+week+`<div class="tools"><span>Local times · Fares include taxes · Choose the same fare for each journey</span><label>Sort by<select id="order"><option value="time">Departure</option><option value="duration">Fastest</option><option value="price">Lowest fare</option></select></label></div>`+legs.map(([o,d,date],i)=>`<div class="legTitle"><small>${i+1} / ${legs.length} · ${dateLabel(date)}</small><h2>${city(o)} → ${city(d)}</h2></div><ul class="list options">${choices[i].map((it,j)=>card(it,i,j)).join('')||'<li>No matching flights in this cabin. Try another date or cabin.</li>'}</ul>`).join('')+'<div id="pax" aria-live="polite"></div>'
+ el.querySelector('#order').onchange=e=>{
+  for(const list of el.querySelectorAll('.options')){
+   const k=e.target.value
+   list.append(...[...list.children].sort((a,b)=>+a.dataset[k]- +b.dataset[k]))
+  }
+ }
+ el.onclick=e=>{
+  const b=e.target.closest('button')
+  if(!b||b.disabled)return
+  if(b.dataset.day){
+   const form=document.getElementById('search')
+   form.elements.out.value=b.dataset.day
+   form.requestSubmit()
+   return
+  }
+  if(!b.dataset.pick)return
+  const [i,j,t]=b.dataset.pick.split('.')
+  pick[i]={it:choices[i][j],t}
+  b.closest('ul').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b))
+  if(pick.filter(Boolean).length<legs.length){
+   el.querySelectorAll('.options')[legs.findIndex((_,k)=>!pick[k])].previousElementSibling.scrollIntoView()
+   return
+  }
+  const t0=pick[0].t;if(pick.some(p=>p.t!==t0)){
+   el.querySelector('#pax').innerHTML='<p class="err">Choose the same fare type for every flight.</p>'
+   el.querySelector('#pax').scrollIntoView()
+   return
+  }
   const p=price({legs:pick.flatMap(x=>x.it.legs)},t0),box=el.querySelector('#pax'),n=+trip.pax;
-  el.querySelector(".steps").outerHTML=progress(1);box.innerHTML=`<form class="box"><h2 class="wide">Passenger details</h2>${Array.from({length:n},(_,k)=>`<label>Passenger ${k+1} first name<input name="f${k}" required maxlength="40"></label><label>Last name<input name="l${k}" required maxlength="40"></label>`).join('')}<label>Contact email<input name="email" type="email" required></label><fieldset class="wide extras">${extras.filter(x=>x.active).map(x=>`<label><input type="checkbox" name="x" value="${x.code}"> ${esc(x.name)}, ${x.price_gbp>0?money(x.price_gbp*n)+" for all passengers":"free request"}</label>`).join("")}</fieldset><label>Meal preference<select name="meal"><option>Standard</option><option>Vegetarian</option><option>Halal</option><option>Kosher</option></select></label><label>Special assistance request<input name="help" maxlength="200"></label><p class="wide" id="sum"></p><p class="wide">${trip.cabin} ${t0}: ${p.x.bags} checked bag(s), ${p.x.refundable?'cancellable before travel':'non-refundable'}.<br>Fare ${money(p.base)}, taxes and airport charges ${money(p.tax)}, <b>total ${money(p.total)}</b>. Simulated booking: no payment is taken.</p><button>Confirm booking</button><p class="err" role="alert"></p></form>`;
+  el.querySelector(".steps").outerHTML=progress(1);box.innerHTML=`<form class="box"><div class="wide"><h2>Passenger details</h2><p>Use fictional details only. No payment or email will be sent.</p>${pick.map(x=>timeline(x.it.legs,city,x.it.wait)).join('')}</div>${Array.from({length:n},(_,k)=>`<label>Passenger ${k+1} first name<input name="f${k}" required maxlength="40"></label><label>Last name<input name="l${k}" required maxlength="40"></label>`).join('')}<label>Contact email<input name="email" type="email" required></label><fieldset class="wide extras">${extras.filter(x=>x.active).map(x=>`<label><input type="checkbox" name="x" value="${x.code}"> ${esc(x.name)}, ${x.price_gbp>0?money(x.price_gbp*n)+" for all passengers":"free request"}</label>`).join("")}</fieldset><label>Meal preference<select name="meal"><option>Standard</option><option>Vegetarian</option><option>Halal</option><option>Kosher</option></select></label><label>Special assistance request<input name="help" maxlength="200"></label><p class="wide" id="sum"></p><p class="wide">${trip.cabin} ${t0}: ${p.x.bags} checked bag(s), ${p.x.refundable?'cancellable before travel':'non-refundable'}.<br>Fare ${money(p.base)}, taxes and airport charges ${money(p.tax)}, <b>total ${money(p.total)}</b>. Simulated booking: no payment is taken.</p><button>Confirm booking</button><p class="err" role="alert"></p></form>`;
   box.scrollIntoView({behavior:"auto"});
   box.querySelector('form').onchange=ev=>{const add=[...ev.currentTarget.querySelectorAll('[name=x]:checked')].reduce((s,c)=>s+extras.find(x=>x.code===c.value).price_gbp*n,0);box.querySelector('#sum').textContent=`Extras ${money(add)}. Total with extras ${money(p.total+add)}.`};
   box.querySelector('form').onsubmit=async ev=>{ev.preventDefault();ev.stopPropagation();const f=ev.target,d=Object.fromEntries(new FormData(f)),msg=f.querySelector('.err'),btn=f.querySelector('button');
    if(!db)return msg.textContent='Not saved: add your Supabase URL and anon key in js/config.js to take bookings.';
-   btn.disabled=true;const{data,error}=await db.rpc('create_booking',{p_legs:pick.map(x=>x.it.legs.map(l=>({number:l.number,date:l.date}))),p_pax:Array.from({length:n},(_,k)=>({first:d['f'+k],last:d['l'+k]})),p_email:d.email,p_cabin:trip.cabin,p_fare:t0});
-   if(error){btn.disabled=false;return msg.textContent=error.message}
+   el.querySelectorAll("[data-pick],[data-day]:enabled").forEach(b=>{b.disabled=true;b.dataset.busy=1});btn.disabled=true;const{data,error}=await db.rpc('create_booking',{p_legs:pick.map(x=>x.it.legs.map(l=>({number:l.number,date:l.date}))),p_pax:Array.from({length:n},(_,k)=>({first:d['f'+k],last:d['l'+k]})),p_email:d.email,p_cabin:trip.cabin,p_fare:t0});
+   if(error){el.querySelectorAll('[data-busy]').forEach(b=>b.disabled=false);btn.disabled=false;return msg.textContent=error.message}
    const codes=new FormData(f).getAll('x'),x=await db.rpc('add_extras',{p_ref:data.ref,p_last:d.l0,p_email:d.email,p_codes:codes,p_note:`Meal: ${d.meal}. ${d.help}`});if(x.data)data.total_gbp=x.data;
    el.querySelector(".steps").outerHTML=progress(2);
    el.querySelectorAll("button[data-pick]").forEach(b=>b.disabled=true);
-   box.innerHTML=`${x.error?'<p class="err">Extras and requests were not recorded.</p>':''}<div class="box"><h2 class="wide">Booking confirmed</h2><p class="wide">Your reference is <b>${esc(data.ref)}</b>. Total: ${money(data.total_gbp)}. Write it down: no email is sent. Use <a href="#/manage">Manage booking</a> for seats and check-in.</p></div>`}}}
+   el.querySelectorAll('button[data-day]').forEach(b=>b.disabled=true)
+   const receipt=`<h2>Booking confirmed</h2><small>Booking reference</small><h2>${esc(data.ref)}</h2>${pick.map(x=>`<p>${dateLabel(x.it.legs[0].date)}</p>`+timeline(x.it.legs,city,x.it.wait)).join('')}<p>${esc(trip.cabin)} · ${t0} · ${n} traveller${n===1?'':'s'} · <b>${money(data.total_gbp)}</b></p>`
+   box.innerHTML=`<div class="receipt">${receipt}${x.error?'<p class="err">Extras and requests were not recorded.</p>':''}<p>Save this reference. No email is sent.</p><button id="print">Print or save PDF</button> <a class="btn" href="#/manage">Seats & check-in →</a></div>`
+   box.querySelector('#print').onclick=()=>printTrip(receipt)
+   box.scrollIntoView()
+  }
+ }
+}
 export function manage(form){
  form.onsubmit=async e=>{e.preventDefault();e.stopPropagation();const v=Object.fromEntries(new FormData(form)),msg=form.querySelector('.err'),out=document.querySelector('#booking');
   if(!db)return msg.textContent='Connect Supabase to retrieve bookings.';
   const args={p_ref:v.ref,p_last:v.last,p_email:v.email},{data,error}=await db.rpc('get_booking',args);
   if(error||!data){out.innerHTML='';return msg.textContent=error?.message||'No booking matches those details.'}
-  msg.textContent='';out.innerHTML=`<h2>${esc(data.ref)}: ${esc(data.status)}</h2><ul class="list">${data.segments.map(s=>`<li>${esc(s.number)} ${esc(s.origin)} to ${esc(s.destination)}<span>${s.date}, ${s.dep} to ${s.arr}</span></li>`).join('')}</ul><p>Passengers: ${data.passengers.map(esc).join(', ')}</p><p>${esc(data.cabin)} ${esc(data.fare_type)}, total ${money(data.total_gbp)}</p>${data.can_cancel?'<button id="cancel">Cancel booking</button>':''}`;
+  const summary=`<small><span id="bookingState">${esc(data.status)}</span> · Booking reference</small><h2>${esc(data.ref)}</h2>${timeline(data.segments)}<p>${data.passengers.map(esc).join(', ')}</p><p>${esc(data.cabin)} · ${esc(data.fare_type)} · <span id="currentTotal">${money(data.total_gbp)}</span></p>`
+  msg.textContent='';out.innerHTML=`<div class="receipt">${summary}<button id="print">Print trip</button> ${data.can_cancel?'<button id="cancel">Cancel booking</button>':''}</div>`
+  out.querySelector('#print').onclick=()=>printTrip(out.querySelector(".receipt").innerHTML.split("<button")[0])
+  out.scrollIntoView()
   const c=out.querySelector('#cancel');out.insertAdjacentHTML('beforeend','<div id="seats"></div>');if(data.status!=='Cancelled')trip(out.querySelector('#seats'),args);if(c)c.onclick=async()=>{if(!c.dataset.sure){c.dataset.sure=1;return c.textContent='Confirm cancellation'}const r=await db.rpc('cancel_booking',args);if(r.error)return msg.textContent=r.error.message;form.requestSubmit()}}}
